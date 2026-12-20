@@ -32,6 +32,7 @@ app.innerHTML = `
         <a href="#/regions">地域別</a>
         <a href="#/register">企業登録</a>
         <a href="#/matching">マッチング</a>
+        <a href="#/data">実データ</a>
         <a href="#/sources">データソース</a>
         <a href="#/about">運用方針</a>
       </nav>
@@ -255,6 +256,102 @@ function renderAbout(): void {
   root.replaceChildren(page);
 }
 
+
+// ===== 実データ表示（公式統計・公開データ） =====
+interface StatsFile { source: string; sourceUrl: string; license: string; retrievedAt: string; note: string; indicators: Array<{indicator:string;code:string;unit:string;years:[number,number]|null}>; rows?: Array<[string,string,number,number,string]>; parts?: string[] }
+interface FacilitiesFile { source: string; sourceUrl: string; license: string; retrievedAt: string; note: string; items?: Array<{name:string;category:string;address:string;lat:number;lon:number;website:string}>; parts?: string[] }
+
+async function renderData(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', '実データ'), el('p', 'lead', '公式統計と公開データの実データを表示します。出典・取得日・利用条件を明記し、未取得の値は掲載しません。'));
+  const statsBox = el('div', 'card');
+  const facBox = el('div', 'card');
+  statsBox.append(el('p', '', '公式統計を読み込んでいます…'));
+  facBox.append(el('p', '', '施設データを読み込んでいます…'));
+  page.append(el('h2', '', '都道府県別 公式統計'), statsBox, el('h2', '', '施設・事業所データ（公開データ）'), facBox);
+  root.replaceChildren(page);
+
+  try {
+    const res = await fetch('data/statistics.json');
+    if (!res.ok) throw new Error(String(res.status));
+    const data = (await res.json()) as StatsFile;
+    if (!data.rows && data.parts) { data.rows = []; for (const part of data.parts) { const pr = await fetch(`data/${part}`); const pj = (await pr.json()) as {rows: Array<[string,string,number,number,string]>}; data.rows.push(...pj.rows); } }
+    const statsRows = data.rows ?? [];
+    const indSel = el('select', 'input');
+    for (const i of data.indicators) { const o = el('option', '', `${i.indicator}（${i.unit}）`); o.value = i.indicator; indSel.append(o); }
+    const yearSel = el('select', 'input');
+    const search = el('input', 'input'); search.placeholder = '都道府県名で絞り込み';
+    const tableBox = el('div', '');
+    const drawYears = () => {
+      const years = [...new Set(statsRows.filter(r => r[1] === indSel.value).map(r => r[2]))].sort((a,b)=>b-a);
+      yearSel.replaceChildren(...years.map(y => { const o = el('option','',`${y}年`); o.value = String(y); return o; }));
+    };
+    const draw = () => {
+      const q = search.value.trim();
+      const rows = statsRows.filter(r => r[1] === indSel.value && r[2] === Number(yearSel.value) && (!q || r[0].includes(q)))
+        .sort((a,b)=>b[3]-a[3]);
+      const table = el('table', 'data-table');
+      const head = el('tr','');
+      for (const h of ['順位','都道府県','指標','年','値']) head.append(el('th','',h));
+      table.append(head);
+      rows.forEach((r, idx) => {
+        const tr = el('tr','');
+        tr.append(el('td','',String(idx+1)), el('td','',r[0]), el('td','',r[1]), el('td','',String(r[2])), el('td','',`${r[3].toLocaleString('ja-JP')} ${r[4]}`));
+        table.append(tr);
+      });
+      tableBox.replaceChildren(el('p','meta',`${rows.length}件を表示（全${statsRows.length.toLocaleString('ja-JP')}件）`), table);
+    };
+    indSel.addEventListener('change', () => { drawYears(); draw(); });
+    yearSel.addEventListener('change', draw);
+    search.addEventListener('input', draw);
+    drawYears(); draw();
+    const src = el('a','button secondary','出典を開く'); src.href = data.sourceUrl; src.target='_blank'; src.rel='noopener noreferrer';
+    statsBox.replaceChildren(
+      el('p','meta',`出典：${data.source}／取得日：${data.retrievedAt}／利用条件：${data.license}`),
+      el('p','meta', data.note), indSel, yearSel, search, tableBox, src);
+  } catch {
+    statsBox.replaceChildren(el('p','','公式統計データは未取得です。'));
+  }
+
+  try {
+    const res = await fetch('data/facilities.json');
+    if (!res.ok) throw new Error(String(res.status));
+    const data = (await res.json()) as FacilitiesFile;
+    if (!data.items && data.parts) { data.items = []; for (const part of data.parts) { const pr = await fetch(`data/${part}`); const pj = (await pr.json()) as {items: NonNullable<FacilitiesFile['items']>}; data.items.push(...pj.items); } }
+    const facItems = data.items ?? [];
+    const cats = [...new Set(facItems.map(i => i.category))].sort();
+    const catSel = el('select','input');
+    const all = el('option','','すべての分類'); all.value=''; catSel.append(all);
+    for (const c of cats) { const o = el('option','',c); o.value=c; catSel.append(o); }
+    const search = el('input','input'); search.placeholder='名称・住所で検索';
+    const list = el('div','card-grid');
+    const count = el('p','meta','');
+    const draw = () => {
+      const q = search.value.trim();
+      const items = facItems.filter(i => (!catSel.value || i.category===catSel.value) && (!q || i.name.includes(q) || i.address.includes(q)));
+      count.textContent = `${items.length.toLocaleString('ja-JP')}件が該当（全${facItems.length.toLocaleString('ja-JP')}件、先頭100件を表示）`;
+      list.replaceChildren(...items.slice(0,100).map(i => {
+        const card = el('article','card');
+        card.append(el('h3','',i.name), el('p','',`分類：${i.category}`),
+          el('p','',`住所：${i.address || '未確認'}`),
+          el('p','meta',`位置：${i.lat.toFixed(5)}, ${i.lon.toFixed(5)}`));
+        if (i.website) { const a = el('a','button secondary','公式サイト'); a.href=i.website; a.target='_blank'; a.rel='noopener noreferrer'; card.append(a); }
+        return card;
+      }));
+      if (!items.length) list.append(el('p','','該当するデータがありません。'));
+    };
+    catSel.addEventListener('change', draw);
+    search.addEventListener('input', draw);
+    draw();
+    const src = el('a','button secondary','出典を開く'); src.href=data.sourceUrl; src.target='_blank'; src.rel='noopener noreferrer';
+    facBox.replaceChildren(
+      el('p','meta',`出典：${data.source}／取得日：${data.retrievedAt}／利用条件：${data.license}`),
+      el('p','meta', data.note), catSel, search, count, list, src);
+  } catch {
+    facBox.replaceChildren(el('p','','施設データは未取得です。'));
+  }
+}
+
 function route(): void {
   const hash = location.hash;
   if (hash.startsWith('#/search')) renderSearch();
@@ -264,6 +361,7 @@ function route(): void {
   else if (hash.startsWith('#/matching')) renderMatching();
   else if (hash.startsWith('#/sources')) renderSources();
   else if (hash.startsWith('#/about')) renderAbout();
+  else if (hash.startsWith('#/data')) void renderData();
   else renderHome();
   window.scrollTo(0, 0);
 }
