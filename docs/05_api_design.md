@@ -1,0 +1,4 @@
+# 05 API設計 v2.0
+既存: GET /api/companies, /api/companies/{id}, /api/companies/search, /api/companies/map, /api/industries, /api/regions, /api/products, /api/services, /api/business-offers, /api/business-requests, POST /api/companies, PATCH /api/companies/{id}, favorites, inquiries, events, grants, reports。
+追加: GET /api/companies/{id}/analytics, /api/companies/{id}/relationships, /api/industries/statistics, GET/POST /api/procurement, GET/POST /api/quotation-requests, POST /api/quotation-responses, GET/POST /api/collaboration-projects, GET/PATCH /api/business-deals, GET /api/grants, /api/public-tenders, /api/succession-listings, /api/overseas-markets, /api/experts, /api/company-news, POST /api/verification-requests, /api/correction-requests, GET /api/due-diligence/{company_id}, GET/POST /api/company-reviews, GET /api/communities, POST /api/community-posts, GET/POST /api/jobs。
+共通: 認証・認可、入力検証、レート制限、エラー形式、キャッシュと無料枠保護。未実装APIを実装済みと表示しない。今回は設計のみ。
