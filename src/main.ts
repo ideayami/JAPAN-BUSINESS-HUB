@@ -7,9 +7,10 @@ const PREFECTURES = ['北海道','青森県','岩手県','宮城県','秋田県'
 const INDUSTRIES = ['農業・林業・漁業','建設業','製造業','情報通信業','運輸・物流業','卸売・小売業','金融・保険業','不動産業','宿泊・飲食業','医療・福祉','教育','サービス業','その他'];
 
 const SOURCES = [
-  { name: '国税庁 法人番号公表サイト', url: 'https://www.houjin-bangou.nta.go.jp/', note: '法人番号・商号・所在地の公的情報' },
-  { name: 'gBizINFO', url: 'https://info.gbiz.go.jp/', note: '経済産業省の法人情報' },
-  { name: 'e-Stat（政府統計）', url: 'https://www.e-stat.go.jp/', note: '産業統計などの公式統計' },
+  { name: '国税庁 法人番号公表サイト', url: 'https://www.houjin-bangou.nta.go.jp/', note: '法人番号の指定を受けた法人等の基本3情報（商号又は名称、本店又は主たる事務所の所在地、法人番号）を検索できる公式サイト。ダウンロード機能やWeb-API機能によるデータ取得も提供されています。' },
+  { name: 'gBizINFO（経済産業省）', url: 'https://info.gbiz.go.jp/', note: '法人番号または法人名で法人のプロフィールを参照できる経済産業省の公式サイト。法人種別や本社所在地等の条件でも検索できます。' },
+  { name: 'e-Stat（政府統計の総合窓口）', url: 'https://www.e-stat.go.jp/', note: '各府省の統計データを検索・閲覧できる政府統計の総合窓口。本サイトの都道府県別事業所数は、総務省統計局「統計ダッシュボード」経由で取得した公式統計です。' },
+  { name: '総務省 日本標準産業分類', url: 'https://www.soumu.go.jp/toukei_toukatsu/index/seido/sangyo/02toukatsu01_03000044.html', note: '業種分類の基準。本サイトの業種別カテゴリは日本標準産業分類の大分類（農業，林業／漁業／建設業／製造業／情報通信業／運輸業，郵便業／卸売業，小売業／金融業，保険業／不動産業，物品賃貸業／宿泊業，飲食サービス業／教育，学習支援業／医療，福祉 等）に対応しています。' },
 ];
 
 interface Company { name: string; region: string; industry: string; description: string; website: string; status: string }
@@ -58,13 +59,53 @@ function loadCompanies(): Company[] {
   } catch { return []; }
 }
 
+const INDUSTRY_INFO: Record<string, { overview: string; indicators: string[] }> = {
+  '農業・林業・漁業': { overview: '日本標準産業分類の大分類「農業，林業」および「漁業」に相当。耕種・畜産農業、林業、水産養殖業など。', indicators: ['事業所数（農林漁業）'] },
+  '建設業': { overview: '日本標準産業分類の大分類「建設業」。総合工事業、職別工事業、設備工事業など。', indicators: ['事業所数（建設業）'] },
+  '製造業': { overview: '日本標準産業分類の大分類「製造業」。食料品・化学・金属・機械などの製造加工を行う事業所。', indicators: ['事業所数（製造業）'] },
+  '情報通信業': { overview: '日本標準産業分類の大分類「情報通信業」。通信業、放送業、情報サービス業、インターネット附随サービス業など。', indicators: ['事業所数（情報通信業）'] },
+  '運輸・物流業': { overview: '日本標準産業分類の大分類「運輸業，郵便業」。鉄道・道路旅客貨物運送、倉庫業、郵便業など。', indicators: ['事業所数（運輸業，郵便業）'] },
+  '卸売・小売業': { overview: '日本標準産業分類の大分類「卸売業，小売業」。有体的商品を購入して販売する事業所。', indicators: ['卸売業事業所数', '小売業事業所数'] },
+  '金融・保険業': { overview: '日本標準産業分類の大分類「金融業，保険業」。銀行業、証券業、保険業など。', indicators: ['事業所数（金融業，保険業）'] },
+  '不動産業': { overview: '日本標準産業分類の大分類「不動産業，物品賃貸業」。不動産取引業、不動産賃貸業・管理業、物品賃貸業など。', indicators: ['事業所数（不動産業，物品賃貸業）'] },
+  '宿泊・飲食業': { overview: '日本標準産業分類の大分類「宿泊業，飲食サービス業」。旅館・ホテル、飲食店、持ち帰り・配達飲食サービス業など。', indicators: ['事業所数（宿泊業，飲食サービス業）'] },
+  '医療・福祉': { overview: '日本標準産業分類の大分類「医療，福祉」。医療業、保健衛生、社会保険・社会福祉・介護事業など。', indicators: ['事業所数（医療，福祉）'] },
+  '教育': { overview: '日本標準産業分類の大分類「教育，学習支援業」。学校教育、その他の教育・学習支援業など。', indicators: ['事業所数（教育，学習支援業）'] },
+  'サービス業': { overview: '日本標準産業分類の大分類「生活関連サービス業，娯楽業」および「サービス業（他に分類されないもの）」に相当。洗濯・理容・美容、娯楽業、廃棄物処理業、自動車整備業など。', indicators: ['事業所数（生活関連サービス業，娯楽業）', '事業所数（サービス業（他に分類されないもの））'] },
+  'その他': { overview: '上記に当てはまらない業種。全国の事業所数（民営）の公式統計を表示します。', indicators: ['事業所数（民営）'] },
+};
+
+type StatRow = [string, string, number, number, string];
+let statsCache: StatRow[] | null = null;
+async function loadStats(): Promise<StatRow[]> {
+  if (statsCache) return statsCache;
+  const res = await fetch('data/statistics.json');
+  if (!res.ok) throw new Error(String(res.status));
+  const data = (await res.json()) as StatsFile;
+  const rows: StatRow[] = data.rows ? [...data.rows] : [];
+  for (const part of data.parts ?? []) {
+    const pr = await fetch(`data/${part}`);
+    const pj = (await pr.json()) as { rows: StatRow[] };
+    rows.push(...pj.rows);
+  }
+  statsCache = rows;
+  return rows;
+}
+function latestNational(rows: StatRow[], indicator: string): { year: number; total: number; unit: string } | null {
+  const target = rows.filter((r) => r[1] === indicator);
+  if (!target.length) return null;
+  const year = Math.max(...target.map((r) => r[2]));
+  const inYear = target.filter((r) => r[2] === year);
+  return { year, total: inYear.reduce((sum, r) => sum + r[3], 0), unit: inYear[0]?.[4] ?? '' };
+}
+
 function sourceCards(): HTMLElement {
   const grid = el('div', 'card-grid');
   for (const source of SOURCES) {
     const card = el('article', 'card');
     const link = el('a', 'button secondary', '公式ページを開く');
     link.href = source.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-    card.append(el('h3', '', source.name), el('p', '', source.note), el('p', 'meta', '取得状況：公式ページへのリンク（自動取得は利用条件確認後に段階実装）'), link);
+    card.append(el('h3', '', source.name), el('p', '', source.note), el('p', 'meta', '出典：上記公式ページ／確認日：2026-12-20／確認状態：公式情報で確認'), link);
     grid.append(card);
   }
   return grid;
@@ -96,7 +137,7 @@ function renderHome(): void {
 function renderSearch(): void {
   const page = el('section', '');
   page.append(el('h1', '', '全国企業検索'), notice(),
-    el('p', '', '公的データの自動取得は利用条件確認後に段階実装します。現在はこのブラウザに登録した企業を検索できます。'));
+    el('p', '', '実データページでは、公開データ（Wikidata、CC0）から取得した国内企業・事業体6,765件と、総務省統計局の公式統計による都道府県別事業所数を検索できます。法人番号・商号・所在地の公的確認は国税庁「法人番号公表サイト」、法人プロフィールは経済産業省「gBizINFO」で確認できます（いずれも2026-12-20に公式ページで確認）。このページでは、このブラウザに登録した企業を検索できます。'));
   const search = el('input', 'input');
   search.placeholder = '企業名・事業内容で検索';
   search.setAttribute('aria-label', '企業名・事業内容で検索');
@@ -126,35 +167,61 @@ function renderSearch(): void {
   root.replaceChildren(page);
 }
 
-function renderIndustries(): void {
+async function renderIndustries(): Promise<void> {
   const page = el('section', '');
-  page.append(el('h1', '', '業種別企業データベース'), notice());
+  page.append(el('h1', '', '業種別企業データベース'), notice(),
+    el('p', '', '業種分類は総務省「日本標準産業分類」の大分類に対応しています。事業所数は総務省統計局「統計ダッシュボード」の公式統計（都道府県別値の合計）です。'));
   const grid = el('div', 'card-grid');
   const companies = loadCompanies();
+  let rows: StatRow[] = [];
+  try { rows = await loadStats(); } catch { rows = []; }
   for (const industry of INDUSTRIES) {
     const card = el('article', 'card');
     const count = companies.filter((c) => c.industry === industry).length;
-    card.append(el('h3', '', industry), el('p', '', `登録企業：${count}件（このブラウザ内）`));
+    const info = INDUSTRY_INFO[industry] ?? { overview: '', indicators: [] };
+    card.append(el('h3', '', industry), el('p', '', info.overview));
+    for (const indicator of info.indicators) {
+      const latest = latestNational(rows, indicator);
+      if (latest) card.append(el('p', '', `${indicator}：全国 ${latest.total.toLocaleString('ja-JP')}${latest.unit}（${latest.year}年、47都道府県合計）`));
+    }
+    card.append(el('p', '', `登録企業：${count}件（このブラウザ内）`),
+      el('p', 'meta', '出典：総務省 日本標準産業分類／総務省統計局 統計ダッシュボード（公共データ利用規約PDL1.0）／確認日：2026-12-20／確認状態：公式情報で確認'));
+    const link = el('a', 'button secondary', '実データで都道府県別を見る');
+    link.href = '#/data';
+    card.append(link);
     grid.append(card);
   }
   page.append(grid);
   root.replaceChildren(page);
 }
 
-function renderRegions(): void {
+async function renderRegions(): Promise<void> {
   const page = el('section', '');
-  page.append(el('h1', '', '地域別ビジネス情報'), notice());
+  page.append(el('h1', '', '地域別ビジネス情報'), notice(),
+    el('p', '', '事業所数は総務省統計局「統計ダッシュボード」の公式統計です。'));
   const search = el('input', 'input');
   search.placeholder = '都道府県名で検索';
   search.setAttribute('aria-label', '都道府県名で検索');
   const list = el('div', 'card-grid');
   const companies = loadCompanies();
+  let rows: StatRow[] = [];
+  try { rows = await loadStats(); } catch { rows = []; }
+  const valueOf = (pref: string, indicator: string): string => {
+    const target = rows.filter((r) => r[0] === pref && r[1] === indicator);
+    if (!target.length) return '';
+    const latest = target.reduce((a, b) => (b[2] > a[2] ? b : a));
+    return `${indicator}：${latest[3].toLocaleString('ja-JP')}${latest[4]}（${latest[2]}年）`;
+  };
   const draw = () => {
     list.replaceChildren();
     for (const pref of PREFECTURES.filter((p) => p.includes(search.value.trim()))) {
       const card = el('article', 'card');
       const count = companies.filter((c) => c.region.includes(pref)).length;
-      card.append(el('h3', '', pref), el('p', '', `登録企業：${count}件（このブラウザ内）／産業統計：未取得`));
+      card.append(el('h3', '', pref),
+        el('p', '', valueOf(pref, '事業所数（民営）')),
+        el('p', '', valueOf(pref, '商業事業所数')),
+        el('p', '', `登録企業：${count}件（このブラウザ内）`),
+        el('p', 'meta', '出典：総務省統計局 統計ダッシュボード（公共データ利用規約PDL1.0）／確認日：2026-12-20／確認状態：公式情報で確認'));
       list.append(card);
     }
     if (!list.children.length) list.append(el('p', '', '該当する都道府県がありません。'));
@@ -355,8 +422,8 @@ async function renderData(): Promise<void> {
 function route(): void {
   const hash = location.hash;
   if (hash.startsWith('#/search')) renderSearch();
-  else if (hash.startsWith('#/industries')) renderIndustries();
-  else if (hash.startsWith('#/regions')) renderRegions();
+  else if (hash.startsWith('#/industries')) void renderIndustries();
+  else if (hash.startsWith('#/regions')) void renderRegions();
   else if (hash.startsWith('#/register')) renderRegister();
   else if (hash.startsWith('#/matching')) renderMatching();
   else if (hash.startsWith('#/sources')) renderSources();
