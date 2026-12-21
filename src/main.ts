@@ -88,11 +88,13 @@ const INDUSTRY_INFO: Record<string, { overview: string; indicators: string[] }> 
 
 type StatRow = [string, string, number, number, string];
 let statsCache: StatRow[] | null = null;
+let statsMeta: StatsFile | null = null;
 async function loadStats(): Promise<StatRow[]> {
   if (statsCache) return statsCache;
   const res = await fetch('data/statistics.json');
   if (!res.ok) throw new Error(String(res.status));
   const data = (await res.json()) as StatsFile;
+  statsMeta = data;
   const rows: StatRow[] = data.rows ? [...data.rows] : [];
   for (const part of data.parts ?? []) {
     const pr = await fetch(`data/${part}`);
@@ -101,6 +103,78 @@ async function loadStats(): Promise<StatRow[]> {
   }
   statsCache = rows;
   return rows;
+}
+interface FacilityItem { name: string; category: string; address: string; lat: number; lon: number; website: string }
+let facilitiesCache: FacilityItem[] | null = null;
+let facilitiesMeta: FacilitiesFile | null = null;
+async function loadFacilities(): Promise<FacilityItem[]> {
+  if (facilitiesCache) return facilitiesCache;
+  const res = await fetch('data/facilities.json');
+  if (!res.ok) throw new Error(String(res.status));
+  const data = (await res.json()) as FacilitiesFile;
+  facilitiesMeta = data;
+  const items: FacilityItem[] = data.items ? [...data.items] : [];
+  for (const part of data.parts ?? []) {
+    const pr = await fetch(`data/${part}`);
+    if (!pr.ok) throw new Error(String(pr.status));
+    const pj = (await pr.json()) as { items: FacilityItem[] };
+    items.push(...pj.items);
+  }
+  facilitiesCache = items;
+  return items;
+}
+let corporationsCache: CorporationsFile | null = null;
+async function loadCorporations(): Promise<CorporationsFile> {
+  if (corporationsCache) return corporationsCache;
+  const res = await fetch('data/corporations.json');
+  if (!res.ok) throw new Error(String(res.status));
+  corporationsCache = (await res.json()) as CorporationsFile;
+  return corporationsCache;
+}
+// 住所欄は行政区域名のみの場合が多いため、重複のない主要都市名・特別区名から都道府県を判定する（判定できないものは絞り込みに含めない）
+const CITY_PREF: Record<string, string> = {
+  '札幌市': '北海道', '旭川市': '北海道', '函館市': '北海道', '釧路市': '北海道',
+  '青森市': '青森県', '八戸市': '青森県', '盛岡市': '岩手県', '仙台市': '宮城県',
+  '秋田市': '秋田県', '山形市': '山形県', '福島市': '福島県', '水戸市': '茨城県',
+  '宇都宮市': '栃木県', '栃木市': '栃木県', '日光市': '栃木県', '前橋市': '群馬県',
+  '太田市': '群馬県', '桐生市': '群馬県', 'さいたま市': '埼玉県', '川口市': '埼玉県',
+  '川越市': '埼玉県', '千葉市': '千葉県', '船橋市': '千葉県', '市川市': '千葉県',
+  '浦安市': '千葉県', '成田市': '千葉県', '八王子市': '東京都', '千代田区': '東京都',
+  '新宿区': '東京都', '文京区': '東京都', '台東区': '東京都', '墨田区': '東京都',
+  '江東区': '東京都', '品川区': '東京都', '目黒区': '東京都', '大田区': '東京都',
+  '世田谷区': '東京都', '渋谷区': '東京都', '中野区': '東京都', '杉並区': '東京都',
+  '豊島区': '東京都', '荒川区': '東京都', '板橋区': '東京都', '練馬区': '東京都',
+  '足立区': '東京都', '葛飾区': '東京都', '江戸川区': '東京都', '横浜市': '神奈川県',
+  '川崎市': '神奈川県', '相模原市': '神奈川県', '横須賀市': '神奈川県', '新潟市': '新潟県',
+  '上越市': '新潟県', '富山市': '富山県', '金沢市': '石川県', '加賀市': '石川県',
+  '小松市': '石川県', '福井市': '福井県', '甲府市': '山梨県', '長野市': '長野県',
+  '松本市': '長野県', '上田市': '長野県', '岐阜市': '岐阜県', '静岡市': '静岡県',
+  '浜松市': '静岡県', '沼津市': '静岡県', '掛川市': '静岡県', '名古屋市': '愛知県',
+  '岡崎市': '愛知県', '一宮市': '愛知県', '春日井市': '愛知県', '豊田市': '愛知県',
+  '津市': '三重県', '四日市市': '三重県', '伊勢市': '三重県', '志摩市': '三重県',
+  '大津市': '滋賀県', '京都市': '京都府', '宇治市': '京都府', '舞鶴市': '京都府',
+  '大阪市': '大阪府', '堺市': '大阪府', '東大阪市': '大阪府', '枚方市': '大阪府',
+  '八尾市': '大阪府', '吹田市': '大阪府', '岸和田市': '大阪府', '寝屋川市': '大阪府',
+  '大東市': '大阪府', '守口市': '大阪府', '神戸市': '兵庫県', '姫路市': '兵庫県',
+  '尼崎市': '兵庫県', '西宮市': '兵庫県', '明石市': '兵庫県', '宝塚市': '兵庫県',
+  '三田市': '兵庫県', '三木市': '兵庫県', '奈良市': '奈良県', '和歌山市': '和歌山県',
+  '鳥取市': '鳥取県', '松江市': '島根県', '出雲市': '島根県', '岡山市': '岡山県',
+  '倉敷市': '岡山県', '広島市': '広島県', '東広島市': '広島県', '山口市': '山口県',
+  '徳島市': '徳島県', '高松市': '香川県', '松山市': '愛媛県', '高知市': '高知県',
+  '福岡市': '福岡県', '北九州市': '福岡県', '佐賀市': '佐賀県', '長崎市': '長崎県',
+  '対馬市': '長崎県', '壱岐市': '長崎県', '熊本市': '熊本県', '天草市': '熊本県',
+  '八代市': '熊本県', '大分市': '大分県', '宮崎市': '宮崎県', '延岡市': '宮崎県',
+  '鹿児島市': '鹿児島県', '那覇市': '沖縄県',
+};
+function prefOfFacility(item: FacilityItem): string {
+  const direct = PREFECTURES.find((pref) => item.address.includes(pref));
+  return direct ?? CITY_PREF[item.address] ?? '';
+}
+function latestYearRows(rows: StatRow[], indicator: string): StatRow[] {
+  const target = rows.filter((r) => r[1] === indicator);
+  if (!target.length) return [];
+  const year = Math.max(...target.map((r) => r[2]));
+  return target.filter((r) => r[2] === year).sort((a, b) => b[3] - a[3]);
 }
 function latestNational(rows: StatRow[], indicator: string): { year: number; total: number; unit: string } | null {
   const target = rows.filter((r) => r[1] === indicator);
@@ -149,10 +223,10 @@ function renderHome(): void {
   root.replaceChildren(page);
 }
 
-function renderSearch(): void {
+async function renderSearch(): Promise<void> {
   const page = el('section', '');
   page.append(el('h1', '', '全国企業検索'), notice(),
-    el('p', '', '実データページでは、公開データ（Wikidata、CC0）から取得した国内企業・事業体6,765件（外部公開データ）と、総務省統計局の公式統計による都道府県別事業所数・従業者数など、国税庁法人番号公表サイト全件データの集計による都道府県別・法人種別別の法人数（公的確認済み）を検索できます。法人番号・商号・所在地の公的確認は国税庁「法人番号公表サイト」、法人プロフィールは経済産業省「gBizINFO」で確認できます（いずれも2026-12-20に公式ページで確認）。このページでは、このブラウザに登録した企業を検索できます。'));
+    el('p', '', '実データページでは、公開データ（Wikidata、CC0）から取得した国内企業・事業体6,765件（外部公開データ）と、総務省統計局の公式統計による都道府県別事業所数・従業者数など、国税庁法人番号公表サイト全件データの集計による都道府県別・法人種別別の法人数（公的確認済み）を検索できます。法人番号・商号・所在地の公的確認は国税庁「法人番号公表サイト」、法人プロフィールは経済産業省「gBizINFO」で確認できます（いずれも2026-12-20に公式ページで確認）。このページでは、公開データの企業・事業体と、このブラウザに登録した企業をあわせて検索できます。公開データは公的確認済みではなく、住所・公式サイトが未確認の項目はその旨を表示します。'));
   const search = el('input', 'input');
   search.placeholder = '企業名・事業内容で検索';
   search.setAttribute('aria-label', '企業名・事業内容で検索');
@@ -176,10 +250,36 @@ function renderSearch(): void {
     }
     if (!found.length) list.append(el('p', '', '該当する企業がありません。企業登録から登録できます。'));
   };
-  search.addEventListener('input', draw);
+  const prefSel = el('select', 'input');
+  const allPref = el('option', '', 'すべての都道府県（住所欄の行政区域名から判定）'); allPref.value = ''; prefSel.append(allPref);
+  for (const pref of PREFECTURES) { const o = el('option', '', pref); o.value = pref; prefSel.append(o); }
+  const publicCount = el('p', 'meta', '公開データを読み込んでいます…');
+  const publicList = el('div', 'card-grid');
+  let facilities: FacilityItem[] = [];
+  const drawPublic = () => {
+    const q = search.value.trim();
+    const found = facilities.filter((i) => (!prefSel.value || prefOfFacility(i) === prefSel.value) && (!q || i.name.includes(q) || i.address.includes(q)));
+    publicCount.textContent = facilities.length
+      ? `公開データ：${found.length.toLocaleString('ja-JP')}件が該当（全${facilities.length.toLocaleString('ja-JP')}件、先頭100件を表示）。住所欄の行政区域名から都道府県を判定できないものは絞り込みに含まれません。`
+      : '公開データは未取得です。';
+    publicList.replaceChildren(...found.slice(0, 100).map((i) => {
+      const card = el('article', 'card');
+      card.append(el('h3', '', i.name),
+        el('p', '', `分類：${i.category}／住所：${i.address || '未確認'}`),
+        el('p', 'meta', `位置：${i.lat.toFixed(5)}, ${i.lon.toFixed(5)}／検証ステータス：外部公開データ（公的確認済みではありません）／出典：Wikidata（CC0 1.0）／取得日：${facilitiesMeta?.retrievedAt ?? '未確認'}`));
+      if (i.website) { const a = el('a', 'button secondary', '公式サイト'); a.href = i.website; a.target = '_blank'; a.rel = 'noopener noreferrer'; card.append(a); }
+      return card;
+    }));
+    if (facilities.length && !found.length) publicList.append(el('p', '', '該当する公開データがありません。'));
+  };
+  search.addEventListener('input', () => { draw(); drawPublic(); });
+  prefSel.addEventListener('change', drawPublic);
   draw();
-  page.append(search, list);
+  page.append(search, el('h2', '', 'このブラウザに登録した企業（企業自己申告）'), list,
+    el('h2', '', '公開データの企業・事業体'), prefSel, publicCount, publicList);
   root.replaceChildren(page);
+  try { facilities = await loadFacilities(); } catch { facilities = []; }
+  drawPublic();
 }
 
 async function renderIndustries(): Promise<void> {
@@ -201,8 +301,8 @@ async function renderIndustries(): Promise<void> {
     }
     card.append(el('p', '', `登録企業：${count}件（このブラウザ内）`),
       el('p', 'meta', '出典：総務省 日本標準産業分類／総務省統計局 統計ダッシュボード（公共データ利用規約PDL1.0）／確認日：2026-12-20／確認状態：公式情報で確認'));
-    const link = el('a', 'button secondary', '実データで都道府県別を見る');
-    link.href = '#/data';
+    const link = el('a', 'button secondary', '詳細・都道府県別ランキング');
+    link.href = `#/industry/${encodeURIComponent(industry)}`;
     card.append(link);
     grid.append(card);
   }
@@ -237,6 +337,9 @@ async function renderRegions(): Promise<void> {
         el('p', '', valueOf(pref, '商業事業所数')),
         el('p', '', `登録企業：${count}件（このブラウザ内）`),
         el('p', 'meta', '出典：総務省統計局 統計ダッシュボード（公共データ利用規約PDL1.0）／確認日：2026-12-20／確認状態：公式情報で確認'));
+      const detail = el('a', 'button secondary', '地域詳細を見る');
+      detail.href = `#/region/${encodeURIComponent(pref)}`;
+      card.append(detail);
       list.append(card);
     }
     if (!list.children.length) list.append(el('p', '', '該当する都道府県がありません。'));
@@ -631,10 +734,167 @@ function renderSupport(): void {
   root.replaceChildren(page);
 }
 
+async function renderIndustryDetail(industry: string): Promise<void> {
+  const page = el('section', '');
+  const info = INDUSTRY_INFO[industry];
+  page.append(el('h1', '', `業種詳細：${industry}`), notice());
+  if (!info) {
+    page.append(el('p', '', '該当する業種がありません。'));
+    root.replaceChildren(page);
+    return;
+  }
+  page.append(el('p', '', info.overview));
+  const box = el('div', '');
+  box.append(el('p', '', '読み込んでいます…'));
+  const registered = loadCompanies().filter((c) => c.industry === industry);
+  page.append(box, el('h2', '', `登録企業（このブラウザ内・企業自己申告）：${registered.length}件`));
+  if (registered.length) {
+    const grid = el('div', 'card-grid');
+    for (const c of registered) {
+      const card = el('article', 'card');
+      card.append(el('h3', '', c.name), el('p', '', `所在地：${c.region || '未掲載'}`),
+        el('p', '', c.description || '事業内容：未掲載'),
+        el('p', 'meta', `検証ステータス：${c.status}／出典：企業自己申告（このブラウザ内）`));
+      grid.append(card);
+    }
+    page.append(grid);
+  }
+  root.replaceChildren(page);
+  let rows: StatRow[] = [];
+  try { rows = await loadStats(); } catch { rows = []; }
+  box.replaceChildren();
+  for (const indicator of info.indicators) {
+    const ranked = latestYearRows(rows, indicator);
+    box.append(el('h2', '', indicator));
+    if (!ranked.length) { box.append(el('p', '', 'この指標の公式統計は未取得です。')); continue; }
+    const total = ranked.reduce((sum, r) => sum + r[3], 0);
+    const year = ranked[0]?.[2] ?? 0;
+    const unit = ranked[0]?.[4] ?? '';
+    box.append(el('p', '', `全国 ${total.toLocaleString('ja-JP')}${unit}（${year}年、${ranked.length}都道府県合計・計算値）`));
+    const table = el('table', 'data-table');
+    const head = el('tr', '');
+    for (const h of ['順位', '都道府県', '値', '全国に占める割合（計算値）']) head.append(el('th', '', h));
+    table.append(head);
+    ranked.forEach((r, idx) => {
+      const tr = el('tr', '');
+      const prefLink = el('a', '', r[0]); prefLink.href = `#/region/${encodeURIComponent(r[0])}`;
+      const prefCell = el('td', ''); prefCell.append(prefLink);
+      tr.append(el('td', '', String(idx + 1)), prefCell,
+        el('td', '', `${r[3].toLocaleString('ja-JP')} ${r[4]}`),
+        el('td', '', total ? `${((r[3] / total) * 100).toFixed(2)}%` : '—'));
+      table.append(tr);
+    });
+    const csvBtn = el('button', 'button secondary', 'この表をCSVで保存（出典付き）'); csvBtn.type = 'button';
+    csvBtn.addEventListener('click', () => downloadCsv('japan-business-hub-industry.csv', [
+      ['業種', '指標', '年', '順位', '都道府県', '値', '単位', '全国に占める割合%（計算値）', '出典', '取得日', '利用条件'],
+      ...ranked.map((r, idx) => [industry, indicator, String(r[2]), String(idx + 1), r[0], String(r[3]), r[4],
+        total ? ((r[3] / total) * 100).toFixed(2) : '', statsMeta?.source ?? '', statsMeta?.retrievedAt ?? '', statsMeta?.license ?? '']),
+    ]));
+    box.append(csvBtn, table);
+  }
+  box.append(el('p', 'meta', '出典：総務省 日本標準産業分類／総務省統計局 統計ダッシュボード（公共データ利用規約PDL1.0）／確認状態：公式情報で確認。順位と割合は本サイトの計算値で、業種や地域の優劣・信用を示すものではありません。'));
+}
+
+async function renderRegionDetail(pref: string): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', `地域詳細：${pref}`), notice());
+  if (!PREFECTURES.includes(pref)) {
+    page.append(el('p', '', '該当する都道府県がありません。'));
+    root.replaceChildren(page);
+    return;
+  }
+  const box = el('div', '');
+  box.append(el('p', '', '読み込んでいます…'));
+  page.append(box);
+  root.replaceChildren(page);
+  let rows: StatRow[] = []; let corp: CorporationsFile | null = null; let facilities: FacilityItem[] = [];
+  try { rows = await loadStats(); } catch { rows = []; }
+  try { corp = await loadCorporations(); } catch { corp = null; }
+  try { facilities = await loadFacilities(); } catch { facilities = []; }
+  box.replaceChildren();
+
+  box.append(el('h2', '', '法人数（公的確認済み）'));
+  if (corp) {
+    const byType = corp.byPrefType.filter((x) => x[0] === pref).sort((a, b) => b[2] - a[2]);
+    const prefTotal = byType.reduce((sum, x) => sum + x[2], 0);
+    box.append(el('p', '', `合計 ${prefTotal.toLocaleString('ja-JP')}法人（登記記録の閉鎖等の記録がない法人等、${corp.asOf}時点）。全国に占める割合は計算値で ${corp.activeTotal ? ((prefTotal / corp.activeTotal) * 100).toFixed(2) : '—'}% です。`));
+    const table = el('table', 'data-table');
+    const head = el('tr', '');
+    for (const h of ['法人種別', '法人数', 'この都道府県に占める割合（計算値）']) head.append(el('th', '', h));
+    table.append(head);
+    for (const [, type, count] of byType) {
+      const tr = el('tr', '');
+      tr.append(el('td', '', type), el('td', '', `${count.toLocaleString('ja-JP')} 法人`),
+        el('td', '', prefTotal ? `${((count / prefTotal) * 100).toFixed(2)}%` : '—'));
+      table.append(tr);
+    }
+    box.append(table, el('p', 'meta', `出典：${corp.source}／取得日：${corp.retrievedAt}／利用条件：${corp.license}／検証ステータス：公的確認済み`));
+  } else {
+    box.append(el('p', '', '法人数集計データは未取得です。'));
+  }
+
+  box.append(el('h2', '', '公式統計（指標ごとの最新公表値）'));
+  const indicators = [...new Set(rows.map((r) => r[1]))].sort();
+  const statSearch = el('input', 'input');
+  statSearch.placeholder = '指標名で絞り込み（例：事業所数、従業者数）';
+  statSearch.setAttribute('aria-label', '指標名で絞り込み');
+  const statBox = el('div', '');
+  const drawStats = () => {
+    const q = statSearch.value.trim();
+    const entries: Array<[string, StatRow, number, number]> = [];
+    for (const indicator of indicators) {
+      if (q && !indicator.includes(q)) continue;
+      const ranked = latestYearRows(rows, indicator);
+      const idx = ranked.findIndex((r) => r[0] === pref);
+      if (idx >= 0 && ranked[idx]) entries.push([indicator, ranked[idx], idx + 1, ranked.length]);
+    }
+    const table = el('table', 'data-table');
+    const head = el('tr', '');
+    for (const h of ['指標', '最新公表年', '値', '全国順位（計算値）']) head.append(el('th', '', h));
+    table.append(head);
+    for (const [indicator, r, rank, count] of entries) {
+      const tr = el('tr', '');
+      tr.append(el('td', '', indicator), el('td', '', `${r[2]}年`),
+        el('td', '', `${r[3].toLocaleString('ja-JP')} ${r[4]}`), el('td', '', `${rank}位／${count}都道府県`));
+      table.append(tr);
+    }
+    const csvBtn = el('button', 'button secondary', '表示中をCSVで保存（出典付き）'); csvBtn.type = 'button';
+    csvBtn.addEventListener('click', () => downloadCsv('japan-business-hub-region.csv', [
+      ['都道府県', '指標', '最新公表年', '値', '単位', '全国順位（計算値）', '出典', '取得日', '利用条件'],
+      ...entries.map(([indicator, r, rank]) => [pref, indicator, String(r[2]), String(r[3]), r[4], String(rank),
+        statsMeta?.source ?? '', statsMeta?.retrievedAt ?? '', statsMeta?.license ?? '']),
+    ]));
+    statBox.replaceChildren(el('p', 'meta', `${entries.length}指標を表示`), csvBtn, table);
+    if (!entries.length) statBox.append(el('p', '', '該当する指標がありません。'));
+  };
+  statSearch.addEventListener('input', drawStats);
+  drawStats();
+  box.append(statSearch, statBox,
+    el('p', 'meta', '出典：総務省統計局 統計ダッシュボード（公共データ利用規約PDL1.0）／確認状態：公式情報で確認。指標ごとに最新公表年が異なります。順位は本サイトの計算値です。'));
+
+  const inPref = facilities.filter((i) => prefOfFacility(i) === pref);
+  box.append(el('h2', '', `公開データの企業・事業体：${inPref.length.toLocaleString('ja-JP')}件`),
+    el('p', 'meta', '住所欄の行政区域名からこの都道府県と判定できるもののみ数えています。判定できないもの・住所が未確認のものは含まれないため、この地域の実数ではありません。検証ステータス：外部公開データ（公的確認済みではありません）。出典：Wikidata（CC0 1.0）。'));
+  const grid = el('div', 'card-grid');
+  for (const i of inPref.slice(0, 30)) {
+    const card = el('article', 'card');
+    card.append(el('h3', '', i.name), el('p', '', `分類：${i.category}／住所：${i.address}`));
+    if (i.website) { const a = el('a', 'button secondary', '公式サイト'); a.href = i.website; a.target = '_blank'; a.rel = 'noopener noreferrer'; card.append(a); }
+    grid.append(card);
+  }
+  box.append(grid);
+  if (inPref.length > 30) box.append(el('p', 'meta', '先頭30件を表示しています。全件は全国企業検索で都道府県を絞り込んで確認できます。'));
+  const compareLink = el('a', 'button secondary', '他の都道府県と比較する');
+  compareLink.href = '#/compare';
+  box.append(compareLink);
+}
+
 function route(): void {
   const hash = location.hash;
-  if (hash.startsWith('#/search')) renderSearch();
+  if (hash.startsWith('#/search')) void renderSearch();
+  else if (hash.startsWith('#/industry/')) void renderIndustryDetail(decodeURIComponent(hash.slice('#/industry/'.length)));
   else if (hash.startsWith('#/industries')) void renderIndustries();
+  else if (hash.startsWith('#/region/')) void renderRegionDetail(decodeURIComponent(hash.slice('#/region/'.length)));
   else if (hash.startsWith('#/regions')) void renderRegions();
   else if (hash.startsWith('#/register')) renderRegister();
   else if (hash.startsWith('#/matching')) renderMatching();
