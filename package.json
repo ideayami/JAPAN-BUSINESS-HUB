@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "AI自動開発工場：アイデアから企画・設計・開発・テスト・公開までを一元管理する自動開発プラットフォーム",
+  "description": "JAPAN BUSINESS HUB：全国企業・事業者情報統合プラットフォーム（完全無料）",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -14,5 +14,7 @@
     "typescript": "^5.7.0",
     "vite": "^7.0.0"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }
