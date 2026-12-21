@@ -46,3 +46,14 @@ test('統計拡充（129指標）とCSV・前回差・割合表示がある', ()
   assert.ok(stats.indicators.some((i) => i.indicator === '商業年間商品販売額'));
   assert.ok(stats.indicators.some((i) => i.indicator === '製造品出荷額等'));
 });
+test('地域詳細・業種詳細・検索への公開データ統合がある', () => {
+  assert.match(main, /renderRegionDetail/);
+  assert.match(main, /renderIndustryDetail/);
+  assert.match(main, /#\/region\//);
+  assert.match(main, /#\/industry\//);
+  assert.match(main, /loadFacilities/);
+  assert.match(main, /外部公開データ（公的確認済みではありません）/);
+  assert.match(main, /住所欄の行政区域名からこの都道府県と判定できるもののみ/);
+  assert.match(main, /prefOfFacility/);
+  assert.match(main, /全国順位（計算値）/);
+});
