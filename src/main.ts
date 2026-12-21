@@ -55,6 +55,14 @@ function notice(): HTMLElement {
   return el('p', 'lead', '企業情報は出典と最終確認日時を確認してください。公的確認済み・企業自己申告・未確認を区別して表示します。');
 }
 
+function downloadCsv(filename: string, rows: string[][]): void {
+  const esc = (v: string) => `"${v.replaceAll('"', '""')}"`;
+  const blob = new Blob(['\uFEFF' + rows.map((r) => r.map(esc).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 function loadCompanies(): Company[] {
   try {
     const parsed = JSON.parse(localStorage.getItem('japan-business-hub:companies') ?? '[]') as Company[];
@@ -367,16 +375,27 @@ async function renderData(): Promise<void> {
       const q = search.value.trim();
       const rows = statsRows.filter(r => r[1] === indSel.value && r[2] === Number(yearSel.value) && (!q || r[0].includes(q)))
         .sort((a,b)=>b[3]-a[3]);
+      const prevOf = (r: StatRow): StatRow | null => {
+        const past = statsRows.filter(x => x[0] === r[0] && x[1] === r[1] && x[2] < r[2]);
+        return past.length ? past.reduce((a, b) => (b[2] > a[2] ? b : a)) : null;
+      };
       const table = el('table', 'data-table');
       const head = el('tr','');
-      for (const h of ['順位','都道府県','指標','年','値']) head.append(el('th','',h));
+      for (const h of ['順位','都道府県','指標','年','値','前回公表値との差（計算値）']) head.append(el('th','',h));
       table.append(head);
       rows.forEach((r, idx) => {
+        const prev = prevOf(r);
         const tr = el('tr','');
-        tr.append(el('td','',String(idx+1)), el('td','',r[0]), el('td','',r[1]), el('td','',String(r[2])), el('td','',`${r[3].toLocaleString('ja-JP')} ${r[4]}`));
+        tr.append(el('td','',String(idx+1)), el('td','',r[0]), el('td','',r[1]), el('td','',String(r[2])), el('td','',`${r[3].toLocaleString('ja-JP')} ${r[4]}`),
+          el('td','', prev ? `${(r[3] - prev[3]).toLocaleString('ja-JP')} ${r[4]}（${prev[2]}年比）` : '前回値なし'));
         table.append(tr);
       });
-      tableBox.replaceChildren(el('p','meta',`${rows.length}件を表示（全${statsRows.length.toLocaleString('ja-JP')}件）`), table);
+      const csvBtn = el('button', 'button secondary', '表示中をCSVで保存（出典付き）'); csvBtn.type = 'button';
+      csvBtn.addEventListener('click', () => downloadCsv('japan-business-hub-statistics.csv', [
+        ['都道府県', '指標', '年', '値', '単位', '前回公表年', '前回公表値との差（計算値）', '出典', '取得日', '利用条件'],
+        ...rows.map(r => { const p = prevOf(r); return [r[0], r[1], String(r[2]), String(r[3]), r[4], p ? String(p[2]) : '', p ? String(r[3] - p[3]) : '', data.source, data.retrievedAt, data.license]; }),
+      ]));
+      tableBox.replaceChildren(el('p','meta',`${rows.length}件を表示（全${statsRows.length.toLocaleString('ja-JP')}件）`), csvBtn, table);
     };
     indSel.addEventListener('change', () => { drawYears(); draw(); });
     yearSel.addEventListener('change', draw);
@@ -408,15 +427,22 @@ async function renderData(): Promise<void> {
         totals.set(pref, (totals.get(pref) ?? 0) + count);
       }
       const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]);
+      const grand = rows.reduce((sum, [, c]) => sum + c, 0);
       const table = el('table', 'data-table');
       const head = el('tr', '');
-      for (const h of ['順位', '都道府県', '法人種別', '法人数（登記記録の閉鎖等なし）']) head.append(el('th', '', h));
+      for (const h of ['順位', '都道府県', '法人種別', '法人数（登記記録の閉鎖等なし）', '表示範囲に占める割合（計算値）']) head.append(el('th', '', h));
       table.append(head);
       rows.forEach(([pref, count], idx) => {
         const tr = el('tr', '');
-        tr.append(el('td', '', String(idx + 1)), el('td', '', pref), el('td', '', typeSel.value || '全種別合計'), el('td', '', `${count.toLocaleString('ja-JP')} 法人`));
+        tr.append(el('td', '', String(idx + 1)), el('td', '', pref), el('td', '', typeSel.value || '全種別合計'), el('td', '', `${count.toLocaleString('ja-JP')} 法人`),
+          el('td', '', grand ? `${((count / grand) * 100).toFixed(2)}%` : '—'));
         table.append(tr);
       });
+      const csvBtn = el('button', 'button secondary', '表示中をCSVで保存（出典付き）'); csvBtn.type = 'button';
+      csvBtn.addEventListener('click', () => downloadCsv('japan-business-hub-corporations.csv', [
+        ['都道府県', '法人種別', '法人数（登記記録の閉鎖等なし）', '表示範囲に占める割合%（計算値）', '時点', '出典', '取得日', '利用条件', '検証ステータス'],
+        ...rows.map(([pref, count]) => [pref, typeSel.value || '全種別合計', String(count), grand ? ((count / grand) * 100).toFixed(2) : '', data.asOf, data.source, data.retrievedAt, data.license, '公的確認済み']),
+      ]));
       const yearTable = el('table', 'data-table');
       const yHead = el('tr', '');
       for (const h of ['法人番号指定年', '法人数（登記記録の閉鎖等なし）']) yHead.append(el('th', '', h));
@@ -428,7 +454,7 @@ async function renderData(): Promise<void> {
       }
       tableBox.replaceChildren(
         el('p', 'meta', `公表件数 ${data.totalPublished.toLocaleString('ja-JP')}件／登記記録の閉鎖等の記録がない法人等 ${data.activeTotal.toLocaleString('ja-JP')}件（${data.asOf}時点）`),
-        table, el('h3', '', '法人番号指定年別'), yearTable);
+        csvBtn, table, el('h3', '', '法人番号指定年別'), yearTable);
     };
     typeSel.addEventListener('change', draw);
     search.addEventListener('input', draw);
@@ -524,7 +550,7 @@ async function renderCompare(): Promise<void> {
       table.append(tr);
     }
     box.replaceChildren(table,
-      el('p', 'meta', '出典：国税庁 法人番号公表サイト（全件データ、公共データ利用規約PDL1.0）／総務省統計局 統計ダッシュボード（PDL1.0）／取得日：2026-12-20／確認状態：公式情報で確認。事業所数・従業者数の年は実データページで確認できます。'));
+      el('p', 'meta', '出典：国税庁 法人番号公表サイト（全件データ、公共データ利用規約PDL1.0）／総務省統計局 統計ダッシュボード（PDL1.0）／取得日：2026-12-21／確認状態：公式情報で確認。事業所数・従業者数の年は実データページで確認できます。'));
   };
   selA.addEventListener('change', draw); selB.addEventListener('change', draw);
   draw();

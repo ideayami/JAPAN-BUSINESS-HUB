@@ -36,3 +36,13 @@ test('法人番号検査用数字の計算（国税庁の例）', () => {
   assert.equal(9 - (sum % 9), 8);
   assert.match(main, /corporateNumberCheckDigit/);
 });
+test('統計拡充（129指標）とCSV・前回差・割合表示がある', () => {
+  assert.match(main, /downloadCsv/);
+  assert.match(main, /前回公表値との差/);
+  assert.match(main, /表示範囲に占める割合/);
+  const stats = JSON.parse(readFileSync(new URL('../public/data/statistics.json', import.meta.url), 'utf8'));
+  assert.ok(stats.indicators.length >= 129);
+  assert.equal(stats.retrievedAt, '2026-12-21');
+  assert.ok(stats.indicators.some((i) => i.indicator === '商業年間商品販売額'));
+  assert.ok(stats.indicators.some((i) => i.indicator === '製造品出荷額等'));
+});
