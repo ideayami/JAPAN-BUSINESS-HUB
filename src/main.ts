@@ -7,7 +7,7 @@ const PREFECTURES = ['北海道','青森県','岩手県','宮城県','秋田県'
 const INDUSTRIES = ['農業・林業・漁業','建設業','製造業','情報通信業','運輸・物流業','卸売・小売業','金融・保険業','不動産業','宿泊・飲食業','医療・福祉','教育','サービス業','その他'];
 
 const SOURCES = [
-  { name: '国税庁 法人番号公表サイト', url: 'https://www.houjin-bangou.nta.go.jp/', note: '法人番号の指定を受けた法人等の基本3情報（商号又は名称、本店又は主たる事務所の所在地、法人番号）を検索できる公式サイト。ダウンロード機能やWeb-API機能によるデータ取得も提供されています。' },
+  { name: '国税庁 法人番号公表サイト', url: 'https://www.houjin-bangou.nta.go.jp/', note: '法人番号の指定を受けた法人等の基本3情報（商号又は名称、本店又は主たる事務所の所在地、法人番号）を検索できる公式サイト。ダウンロード機能やWeb-API機能によるデータ取得も提供されています。コンテンツは公共データ利用規約（第1.0版）（PDL1.0）に準拠した条件で利用でき、本サイトの実データページでは全件データを加工・集計した都道府県別・法人種別別の法人数（公的確認済み）を掲載しています。' },
   { name: 'gBizINFO（経済産業省）', url: 'https://info.gbiz.go.jp/', note: '法人番号または法人名で法人のプロフィールを参照できる経済産業省の公式サイト。法人種別や本社所在地等の条件でも検索できます。' },
   { name: 'e-Stat（政府統計の総合窓口）', url: 'https://www.e-stat.go.jp/', note: '各府省の統計データを検索・閲覧できる政府統計の総合窓口。本サイトの都道府県別事業所数は、総務省統計局「統計ダッシュボード」経由で取得した公式統計です。' },
   { name: '総務省 日本標準産業分類', url: 'https://www.soumu.go.jp/toukei_toukatsu/index/seido/sangyo/02toukatsu01_03000044.html', note: '業種分類の基準。本サイトの業種別カテゴリは日本標準産業分類の大分類（農業，林業／漁業／建設業／製造業／情報通信業／運輸業，郵便業／卸売業，小売業／金融業，保険業／不動産業，物品賃貸業／宿泊業，飲食サービス業／教育，学習支援業／医療，福祉 等）に対応しています。' },
@@ -33,6 +33,9 @@ app.innerHTML = `
         <a href="#/regions">地域別</a>
         <a href="#/register">企業登録</a>
         <a href="#/matching">マッチング</a>
+        <a href="#/compare">地域比較</a>
+        <a href="#/check">取引先チェック</a>
+        <a href="#/support">補助金・支援</a>
         <a href="#/data">実データ</a>
         <a href="#/sources">データソース</a>
         <a href="#/about">運用方針</a>
@@ -121,6 +124,10 @@ function renderHome(): void {
     ['地域別ビジネス情報', '47都道府県の企業情報', '#/regions'],
     ['企業プロフィール登録', '自社情報を登録（このブラウザ内）', '#/register'],
     ['ビジネスマッチング', '取引・協業の募集を登録', '#/matching'],
+    ['地域比較', '2都道府県の法人数・事業所数・従業者数を比較', '#/compare'],
+    ['取引先チェック', '法人番号の形式確認と公的確認の手順', '#/check'],
+    ['補助金・支援', '公式の補助金・支援制度への案内', '#/support'],
+    ['実データ', '公式統計・法人数集計・公開データ企業', '#/data'],
     ['データソース', '公的情報源と利用条件', '#/sources'],
   ];
   for (const [title, text, href] of cards) {
@@ -137,7 +144,7 @@ function renderHome(): void {
 function renderSearch(): void {
   const page = el('section', '');
   page.append(el('h1', '', '全国企業検索'), notice(),
-    el('p', '', '実データページでは、公開データ（Wikidata、CC0）から取得した国内企業・事業体6,765件と、総務省統計局の公式統計による都道府県別事業所数を検索できます。法人番号・商号・所在地の公的確認は国税庁「法人番号公表サイト」、法人プロフィールは経済産業省「gBizINFO」で確認できます（いずれも2026-12-20に公式ページで確認）。このページでは、このブラウザに登録した企業を検索できます。'));
+    el('p', '', '実データページでは、公開データ（Wikidata、CC0）から取得した国内企業・事業体6,765件（外部公開データ）と、総務省統計局の公式統計による都道府県別事業所数・従業者数など、国税庁法人番号公表サイト全件データの集計による都道府県別・法人種別別の法人数（公的確認済み）を検索できます。法人番号・商号・所在地の公的確認は国税庁「法人番号公表サイト」、法人プロフィールは経済産業省「gBizINFO」で確認できます（いずれも2026-12-20に公式ページで確認）。このページでは、このブラウザに登録した企業を検索できます。'));
   const search = el('input', 'input');
   search.placeholder = '企業名・事業内容で検索';
   search.setAttribute('aria-label', '企業名・事業内容で検索');
@@ -327,15 +334,18 @@ function renderAbout(): void {
 // ===== 実データ表示（公式統計・公開データ） =====
 interface StatsFile { source: string; sourceUrl: string; license: string; retrievedAt: string; note: string; indicators: Array<{indicator:string;code:string;unit:string;years:[number,number]|null}>; rows?: Array<[string,string,number,number,string]>; parts?: string[] }
 interface FacilitiesFile { source: string; sourceUrl: string; license: string; retrievedAt: string; note: string; items?: Array<{name:string;category:string;address:string;lat:number;lon:number;website:string}>; parts?: string[] }
+interface CorporationsFile { source: string; sourceUrl: string; license: string; retrievedAt: string; asOf: string; note: string; totalPublished: number; activeTotal: number; closedTotal: number; types: Record<string,string>; byPrefType: Array<[string,string,number]>; byYear: Array<[number,number]> }
 
 async function renderData(): Promise<void> {
   const page = el('section', '');
   page.append(el('h1', '', '実データ'), el('p', 'lead', '公式統計と公開データの実データを表示します。出典・取得日・利用条件を明記し、未取得の値は掲載しません。'));
   const statsBox = el('div', 'card');
+  const corpBox = el('div', 'card');
   const facBox = el('div', 'card');
   statsBox.append(el('p', '', '公式統計を読み込んでいます…'));
+  corpBox.append(el('p', '', '法人数集計を読み込んでいます…'));
   facBox.append(el('p', '', '施設データを読み込んでいます…'));
-  page.append(el('h2', '', '都道府県別 公式統計'), statsBox, el('h2', '', '施設・事業所データ（公開データ）'), facBox);
+  page.append(el('h2', '', '都道府県別 公式統計'), statsBox, el('h2', '', '法人数集計（公的確認済み）'), corpBox, el('h2', '', '施設・事業所データ（公開データ）'), facBox);
   root.replaceChildren(page);
 
   try {
@@ -381,6 +391,57 @@ async function renderData(): Promise<void> {
   }
 
   try {
+    const res = await fetch('data/corporations.json');
+    if (!res.ok) throw new Error(String(res.status));
+    const data = (await res.json()) as CorporationsFile;
+    const typeSel = el('select', 'input');
+    const allOpt = el('option', '', 'すべての法人種別'); allOpt.value = ''; typeSel.append(allOpt);
+    for (const t of Object.values(data.types)) { const o = el('option', '', t); o.value = t; typeSel.append(o); }
+    const search = el('input', 'input'); search.placeholder = '都道府県名で絞り込み';
+    const tableBox = el('div', '');
+    const draw = () => {
+      const q = search.value.trim();
+      const totals = new Map<string, number>();
+      for (const [pref, type, count] of data.byPrefType) {
+        if (typeSel.value && type !== typeSel.value) continue;
+        if (q && !pref.includes(q)) continue;
+        totals.set(pref, (totals.get(pref) ?? 0) + count);
+      }
+      const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]);
+      const table = el('table', 'data-table');
+      const head = el('tr', '');
+      for (const h of ['順位', '都道府県', '法人種別', '法人数（登記記録の閉鎖等なし）']) head.append(el('th', '', h));
+      table.append(head);
+      rows.forEach(([pref, count], idx) => {
+        const tr = el('tr', '');
+        tr.append(el('td', '', String(idx + 1)), el('td', '', pref), el('td', '', typeSel.value || '全種別合計'), el('td', '', `${count.toLocaleString('ja-JP')} 法人`));
+        table.append(tr);
+      });
+      const yearTable = el('table', 'data-table');
+      const yHead = el('tr', '');
+      for (const h of ['法人番号指定年', '法人数（登記記録の閉鎖等なし）']) yHead.append(el('th', '', h));
+      yearTable.append(yHead);
+      for (const [year, count] of data.byYear) {
+        const tr = el('tr', '');
+        tr.append(el('td', '', `${year}年`), el('td', '', `${count.toLocaleString('ja-JP')} 法人`));
+        yearTable.append(tr);
+      }
+      tableBox.replaceChildren(
+        el('p', 'meta', `公表件数 ${data.totalPublished.toLocaleString('ja-JP')}件／登記記録の閉鎖等の記録がない法人等 ${data.activeTotal.toLocaleString('ja-JP')}件（${data.asOf}時点）`),
+        table, el('h3', '', '法人番号指定年別'), yearTable);
+    };
+    typeSel.addEventListener('change', draw);
+    search.addEventListener('input', draw);
+    draw();
+    const src = el('a', 'button secondary', '出典を開く'); src.href = data.sourceUrl; src.target = '_blank'; src.rel = 'noopener noreferrer';
+    corpBox.replaceChildren(
+      el('p', 'meta', `出典：${data.source}／取得日：${data.retrievedAt}／利用条件：${data.license}／検証ステータス：公的確認済み`),
+      el('p', 'meta', data.note), typeSel, search, tableBox, src);
+  } catch {
+    corpBox.replaceChildren(el('p', '', '法人数集計データは未取得です。'));
+  }
+
+  try {
     const res = await fetch('data/facilities.json');
     if (!res.ok) throw new Error(String(res.status));
     const data = (await res.json()) as FacilitiesFile;
@@ -419,6 +480,131 @@ async function renderData(): Promise<void> {
   }
 }
 
+// ===== 地域比較・取引先チェック・補助金案内（2026-12-21） =====
+async function renderCompare(): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', '地域比較（2都道府県）'), notice(),
+    el('p', '', '法人数は国税庁法人番号公表サイト全件データの集計（公的確認済み、登記記録の閉鎖等の記録がない法人等）、事業所数・従業者数は総務省統計局「統計ダッシュボード」の公式統計です。差・倍率・全国に占める割合は本サイトの計算値で、企業の信用や地域の優劣を示すものではありません。'));
+  const selA = el('select', 'input'); const selB = el('select', 'input');
+  for (const p of PREFECTURES) { const a = el('option', '', p); a.value = p; selA.append(a); const b = el('option', '', p); b.value = p; selB.append(b); }
+  selA.value = '東京都'; selB.value = '大阪府';
+  const box = el('div', 'card');
+  box.append(el('p', '', '読み込んでいます…'));
+  page.append(selA, selB, box);
+  root.replaceChildren(page);
+  let rows: StatRow[] = []; let corp: CorporationsFile | null = null;
+  try { rows = await loadStats(); } catch { rows = []; }
+  try { const r = await fetch('data/corporations.json'); if (r.ok) corp = (await r.json()) as CorporationsFile; } catch { corp = null; }
+  const corpOf = (pref: string): number | null => corp ? corp.byPrefType.filter((x) => x[0] === pref).reduce((s, x) => s + x[2], 0) : null;
+  const statOf = (pref: string, ind: string): { year: number; value: number; unit: string } | null => {
+    const t = rows.filter((r) => r[0] === pref && r[1] === ind);
+    if (!t.length) return null;
+    const latest = t.reduce((a, b) => (b[2] > a[2] ? b : a));
+    return { year: latest[2], value: latest[3], unit: latest[4] };
+  };
+  const draw = () => {
+    const a = selA.value; const b = selB.value;
+    const items: Array<[string, number | null, number | null, string]> = [
+      [`法人数（${corp?.asOf ?? ''}時点）`, corpOf(a), corpOf(b), '法人'],
+      ['事業所数（民営）', statOf(a, '事業所数（民営）')?.value ?? null, statOf(b, '事業所数（民営）')?.value ?? null, '事業所'],
+      ['従業者数（民営）', statOf(a, '従業者数（民営）')?.value ?? null, statOf(b, '従業者数（民営）')?.value ?? null, '人'],
+      ['商業事業所数', statOf(a, '商業事業所数')?.value ?? null, statOf(b, '商業事業所数')?.value ?? null, '事業所'],
+    ];
+    const table = el('table', 'data-table');
+    const head = el('tr', '');
+    for (const h of ['指標', a, b, '差（計算値）', '倍率（計算値）']) head.append(el('th', '', h));
+    table.append(head);
+    for (const [label, va, vb, unit] of items) {
+      const tr = el('tr', '');
+      tr.append(el('td', '', label),
+        el('td', '', va === null ? '未掲載' : `${va.toLocaleString('ja-JP')} ${unit}`),
+        el('td', '', vb === null ? '未掲載' : `${vb.toLocaleString('ja-JP')} ${unit}`),
+        el('td', '', va === null || vb === null ? '—' : `${(va - vb).toLocaleString('ja-JP')} ${unit}`),
+        el('td', '', va === null || vb === null || vb === 0 ? '—' : `${(va / vb).toFixed(2)}倍`));
+      table.append(tr);
+    }
+    box.replaceChildren(table,
+      el('p', 'meta', '出典：国税庁 法人番号公表サイト（全件データ、公共データ利用規約PDL1.0）／総務省統計局 統計ダッシュボード（PDL1.0）／取得日：2026-12-20／確認状態：公式情報で確認。事業所数・従業者数の年は実データページで確認できます。'));
+  };
+  selA.addEventListener('change', draw); selB.addEventListener('change', draw);
+  draw();
+}
+
+function corporateNumberCheckDigit(base12: string): number {
+  let sum = 0;
+  for (let n = 1; n <= 12; n++) {
+    const d = base12.charCodeAt(12 - n) - 48;
+    sum += n % 2 === 0 ? d * 2 : d;
+  }
+  return 9 - (sum % 9);
+}
+
+function renderCheck(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '取引先チェック'), notice(),
+    el('p', '', '法人番号（13桁）の検査用数字をこのブラウザ内で検算します。入力内容は送信・保存されません。検算が合っても、その番号が実際に指定されていることや法人の現在の状態は分かりません。実在・商号・所在地は国税庁「法人番号公表サイト」、法人プロフィールは経済産業省「gBizINFO」で確認してください。本サイトは信用評価を行いません。'));
+  const input = el('input', 'input');
+  input.placeholder = '法人番号13桁（ハイフン可）';
+  input.setAttribute('aria-label', '法人番号13桁');
+  input.inputMode = 'numeric';
+  const result = el('p', 'meta', '');
+  const btn = el('button', 'button', '形式を確認する'); btn.type = 'button';
+  btn.addEventListener('click', () => {
+    const digits = input.value.replace(/[\s-]/g, '');
+    if (!/^\d{13}$/.test(digits)) { result.textContent = '13桁の数字ではありません。入力を確認してください。'; return; }
+    const expected = corporateNumberCheckDigit(digits.slice(1));
+    result.textContent = expected === Number(digits[0])
+      ? '検査用数字が一致しました（形式として正しい番号です）。実在と商号・所在地は下の公式サイトで確認してください。'
+      : `検査用数字が一致しません（計算上は先頭が ${expected} になるはずです）。転記ミスの可能性があります。`;
+  });
+  const links = el('div', 'row');
+  for (const [label, url] of [['法人番号公表サイトで確認', 'https://www.houjin-bangou.nta.go.jp/'], ['gBizINFOで確認', 'https://info.gbiz.go.jp/'], ['検査用数字の計算方法（国税庁）', 'https://www.houjin-bangou.nta.go.jp/documents/checkdigit.pdf']] as Array<[string, string]>) {
+    const a = el('a', 'button secondary', label); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; links.append(a);
+  }
+  const key = 'japan-business-hub:checklist';
+  let checked: string[] = [];
+  try { checked = JSON.parse(localStorage.getItem(key) ?? '[]') as string[]; } catch { checked = []; }
+  const items = ['法人番号公表サイトで商号・所在地が一致するか確認した', 'gBizINFOで法人プロフィールを確認した', '公式サイトの会社概要・連絡先を確認した', '見積書・請求書の発行者名と振込先名義が一致するか確認した', '契約条件（支払条件・納期・解約条件）を書面で確認した', '前払いを求められた場合、その理由と金額の妥当性を確認した'];
+  const list = el('div', 'card');
+  list.append(el('h2', '', '取引前チェックリスト（このブラウザ内に保存）'));
+  for (const item of items) {
+    const row = el('label', 'row');
+    const cb = el('input', ''); cb.type = 'checkbox'; cb.checked = checked.includes(item);
+    cb.addEventListener('change', () => {
+      checked = cb.checked ? [...checked, item] : checked.filter((x) => x !== item);
+      localStorage.setItem(key, JSON.stringify(checked));
+    });
+    row.append(cb, el('span', '', item));
+    list.append(row);
+  }
+  page.append(input, btn, result, links, list,
+    el('p', 'meta', '出典：国税庁 法人番号公表サイト「チェックデジットの計算」／確認日：2026-12-21／確認状態：公式情報で確認'));
+  root.replaceChildren(page);
+}
+
+function renderSupport(): void {
+  const page = el('section', '');
+  page.append(el('h1', '', '補助金・支援制度'), notice(),
+    el('p', '', '募集内容・締切・対象要件は制度ごとに変わるため、本サイトでは金額や締切を推測して掲載せず、公式の検索・案内ページへつなぎます。申請前に必ず公式ページで最新の公募要領を確認してください。'));
+  const grid = el('div', 'card-grid');
+  const cards: Array<[string, string, string]> = [
+    ['Jグランツ（デジタル庁）', '国の補助金申請の電子申請システム。募集中の補助金を検索できます。', 'https://www.jgrants-portal.go.jp/'],
+    ['ミラサポplus（中小企業庁）', '中小企業・小規模事業者向け支援制度の検索と経営相談の案内。', 'https://mirasapo-plus.go.jp/'],
+    ['gBizINFO（経済産業省）', '法人番号で法人のプロフィールや補助金採択情報等を参照できます。', 'https://info.gbiz.go.jp/'],
+    ['法人番号公表サイト（国税庁）', '法人番号・商号・所在地の公的確認に使います。', 'https://www.houjin-bangou.nta.go.jp/'],
+  ];
+  for (const [title, text, url] of cards) {
+    const card = el('article', 'card');
+    const a = el('a', 'button secondary', '公式ページを開く');
+    a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    card.append(el('h3', '', title), el('p', '', text),
+      el('p', 'meta', '確認日：2026-12-21／確認状態：公式ページで確認'), a);
+    grid.append(card);
+  }
+  page.append(grid);
+  root.replaceChildren(page);
+}
+
 function route(): void {
   const hash = location.hash;
   if (hash.startsWith('#/search')) renderSearch();
@@ -428,6 +614,9 @@ function route(): void {
   else if (hash.startsWith('#/matching')) renderMatching();
   else if (hash.startsWith('#/sources')) renderSources();
   else if (hash.startsWith('#/about')) renderAbout();
+  else if (hash.startsWith('#/compare')) void renderCompare();
+  else if (hash.startsWith('#/check')) renderCheck();
+  else if (hash.startsWith('#/support')) renderSupport();
   else if (hash.startsWith('#/data')) void renderData();
   else renderHome();
   window.scrollTo(0, 0);
