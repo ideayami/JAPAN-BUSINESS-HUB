@@ -13,3 +13,26 @@ test('公的情報源リンクがある', () => {
 test('公開サイトにGit情報がない', () => {
   assert.doesNotMatch(main, /github/i);
 });
+test('法人数集計（公的確認済み）と出典表示がある', () => {
+  assert.match(main, /corporations\.json/);
+  assert.match(main, /公的確認済み/);
+  const corp = JSON.parse(readFileSync(new URL('../public/data/corporations.json', import.meta.url), 'utf8'));
+  assert.equal(corp.byPrefType.reduce((s, r) => s + r[2], 0), corp.activeTotal);
+  const stats = JSON.parse(readFileSync(new URL('../public/data/statistics.json', import.meta.url), 'utf8'));
+  assert.ok(stats.indicators.length >= 100);
+});
+test('地域比較・取引先チェック・補助金案内がある', () => {
+  assert.match(main, /renderCompare/);
+  assert.match(main, /renderCheck/);
+  assert.match(main, /renderSupport/);
+  assert.match(main, /jgrants-portal\.go\.jp/);
+  assert.match(main, /信用評価を行いません/);
+});
+test('法人番号検査用数字の計算（国税庁の例）', () => {
+  // 基礎番号700110005901 → 検査用数字8（国税庁資料の例）
+  const base12 = '700110005901';
+  let sum = 0;
+  for (let n = 1; n <= 12; n++) { const d = base12.charCodeAt(12 - n) - 48; sum += n % 2 === 0 ? d * 2 : d; }
+  assert.equal(9 - (sum % 9), 8);
+  assert.match(main, /corporateNumberCheckDigit/);
+});
