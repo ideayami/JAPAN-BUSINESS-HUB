@@ -196,7 +196,7 @@ function sourceCards(): HTMLElement {
   return grid;
 }
 
-function renderHome(): void {
+async function renderHome(): Promise<void> {
   const page = el('section', '');
   page.append(el('h1', '', '日本全国の企業・事業者情報'), notice());
   const grid = el('div', 'card-grid');
@@ -220,7 +220,24 @@ function renderHome(): void {
     grid.append(card);
   }
   page.append(grid);
+  const summary = el('div', 'card');
+  summary.append(el('p', '', 'データ件数を読み込んでいます…'));
+  page.append(el('h2', '', '掲載データの概要'), summary);
   root.replaceChildren(page);
+  try {
+    const [corp, statsRes, facRes] = await Promise.all([
+      loadCorporations(),
+      fetch('data/statistics.json').then((r) => r.json()) as Promise<StatsFile>,
+      fetch('data/facilities.json').then((r) => r.json()) as Promise<FacilitiesFile & { total?: number }>,
+    ]);
+    summary.replaceChildren(
+      el('p', '', `法人数集計：${corp.activeTotal.toLocaleString('ja-JP')}法人（登記記録の閉鎖等の記録がない法人等、${corp.asOf}時点、公的確認済み）`),
+      el('p', '', `公式統計：${statsRes.indicators.length}指標・${(statsRes.total ?? 0).toLocaleString('ja-JP')}件（総務省統計局 統計ダッシュボード、取得日：${statsRes.retrievedAt}）`),
+      el('p', '', `公開データの企業・事業体：${(facRes.total ?? 0).toLocaleString('ja-JP')}件（Wikidata CC0、取得日：${facRes.retrievedAt}、公的確認済みではありません）`),
+      el('p', 'meta', '件数は各データファイルのメタ情報に基づきます。出典・利用条件は実データページとデータソースページで確認できます。'));
+  } catch {
+    summary.replaceChildren(el('p', '', 'データ件数は未取得です。実データページで確認してください。'));
+  }
 }
 
 async function renderSearch(): Promise<void> {
@@ -255,28 +272,56 @@ async function renderSearch(): Promise<void> {
   for (const pref of PREFECTURES) { const o = el('option', '', pref); o.value = pref; prefSel.append(o); }
   const publicCount = el('p', 'meta', '公開データを読み込んでいます…');
   const publicList = el('div', 'card-grid');
+  const siteSel = el('select', 'input');
+  for (const [v, label] of [['', '公式サイト：すべて'], ['yes', '公式サイトあり'], ['no', '公式サイト未確認']] as Array<[string, string]>) {
+    const o = el('option', '', label); o.value = v; siteSel.append(o);
+  }
+  const sortSel = el('select', 'input');
+  for (const [v, label] of [['name', '並び順：名称順'], ['address', '並び順：住所順']] as Array<[string, string]>) {
+    const o = el('option', '', label); o.value = v; sortSel.append(o);
+  }
+  const moreBtn = el('button', 'button secondary', 'さらに100件表示'); moreBtn.type = 'button';
+  const csvBtn = el('button', 'button secondary', '該当分をCSVで保存（出典付き）'); csvBtn.type = 'button';
   let facilities: FacilityItem[] = [];
+  let shown = 100;
+  let lastFound: Array<{ item: FacilityItem; idx: number }> = [];
   const drawPublic = () => {
     const q = search.value.trim();
-    const found = facilities.filter((i) => (!prefSel.value || prefOfFacility(i) === prefSel.value) && (!q || i.name.includes(q) || i.address.includes(q)));
+    const found = facilities.map((item, idx) => ({ item, idx }))
+      .filter(({ item: i }) => (!prefSel.value || prefOfFacility(i) === prefSel.value)
+        && (!siteSel.value || (siteSel.value === 'yes') === Boolean(i.website))
+        && (!q || i.name.includes(q) || i.address.includes(q)))
+      .sort((a, b) => (sortSel.value === 'address' ? a.item.address : a.item.name)
+        .localeCompare(sortSel.value === 'address' ? b.item.address : b.item.name, 'ja'));
+    lastFound = found;
     publicCount.textContent = facilities.length
-      ? `公開データ：${found.length.toLocaleString('ja-JP')}件が該当（全${facilities.length.toLocaleString('ja-JP')}件、先頭100件を表示）。住所欄の行政区域名から都道府県を判定できないものは絞り込みに含まれません。`
+      ? `公開データ：${found.length.toLocaleString('ja-JP')}件が該当（全${facilities.length.toLocaleString('ja-JP')}件、${Math.min(shown, found.length).toLocaleString('ja-JP')}件を表示）。住所欄の行政区域名から都道府県を判定できないものは都道府県絞り込みに含まれません。`
       : '公開データは未取得です。';
-    publicList.replaceChildren(...found.slice(0, 100).map((i) => {
+    publicList.replaceChildren(...found.slice(0, shown).map(({ item: i, idx }) => {
       const card = el('article', 'card');
       card.append(el('h3', '', i.name),
         el('p', '', `分類：${i.category}／住所：${i.address || '未確認'}`),
         el('p', 'meta', `位置：${i.lat.toFixed(5)}, ${i.lon.toFixed(5)}／検証ステータス：外部公開データ（公的確認済みではありません）／出典：Wikidata（CC0 1.0）／取得日：${facilitiesMeta?.retrievedAt ?? '未確認'}`));
+      const detail = el('a', 'button secondary', '詳細を見る'); detail.href = `#/company/${idx}`; card.append(detail);
       if (i.website) { const a = el('a', 'button secondary', '公式サイト'); a.href = i.website; a.target = '_blank'; a.rel = 'noopener noreferrer'; card.append(a); }
       return card;
     }));
     if (facilities.length && !found.length) publicList.append(el('p', '', '該当する公開データがありません。'));
+    moreBtn.style.display = found.length > shown ? '' : 'none';
   };
-  search.addEventListener('input', () => { draw(); drawPublic(); });
-  prefSel.addEventListener('change', drawPublic);
+  moreBtn.addEventListener('click', () => { shown += 100; drawPublic(); });
+  csvBtn.addEventListener('click', () => downloadCsv('japan-business-hub-companies.csv', [
+    ['名称', '分類', '住所', '都道府県（住所欄から判定）', '緯度', '経度', '公式サイト', '検証ステータス', '出典', '取得日', '利用条件'],
+    ...lastFound.map(({ item: i }) => [i.name, i.category, i.address, prefOfFacility(i), String(i.lat), String(i.lon), i.website,
+      '外部公開データ（公的確認済みではありません）', 'Wikidata', facilitiesMeta?.retrievedAt ?? '', 'CC0 1.0']),
+  ]));
+  search.addEventListener('input', () => { shown = 100; draw(); drawPublic(); });
+  prefSel.addEventListener('change', () => { shown = 100; drawPublic(); });
+  siteSel.addEventListener('change', () => { shown = 100; drawPublic(); });
+  sortSel.addEventListener('change', drawPublic);
   draw();
   page.append(search, el('h2', '', 'このブラウザに登録した企業（企業自己申告）'), list,
-    el('h2', '', '公開データの企業・事業体'), prefSel, publicCount, publicList);
+    el('h2', '', '公開データの企業・事業体'), prefSel, siteSel, sortSel, publicCount, csvBtn, publicList, moreBtn);
   root.replaceChildren(page);
   try { facilities = await loadFacilities(); } catch { facilities = []; }
   drawPublic();
@@ -443,7 +488,7 @@ function renderAbout(): void {
 
 
 // ===== 実データ表示（公式統計・公開データ） =====
-interface StatsFile { source: string; sourceUrl: string; license: string; retrievedAt: string; note: string; indicators: Array<{indicator:string;code:string;unit:string;years:[number,number]|null}>; rows?: Array<[string,string,number,number,string]>; parts?: string[] }
+interface StatsFile { total?: number; source: string; sourceUrl: string; license: string; retrievedAt: string; note: string; indicators: Array<{indicator:string;code:string;unit:string;years:[number,number]|null}>; rows?: Array<[string,string,number,number,string]>; parts?: string[] }
 interface FacilitiesFile { source: string; sourceUrl: string; license: string; retrievedAt: string; note: string; items?: Array<{name:string;category:string;address:string;lat:number;lon:number;website:string}>; parts?: string[] }
 interface CorporationsFile { source: string; sourceUrl: string; license: string; retrievedAt: string; asOf: string; note: string; totalPublished: number; activeTotal: number; closedTotal: number; types: Record<string,string>; byPrefType: Array<[string,string,number]>; byYear: Array<[number,number]> }
 
@@ -879,6 +924,7 @@ async function renderRegionDetail(pref: string): Promise<void> {
   for (const i of inPref.slice(0, 30)) {
     const card = el('article', 'card');
     card.append(el('h3', '', i.name), el('p', '', `分類：${i.category}／住所：${i.address}`));
+    const detail = el('a', 'button secondary', '詳細を見る'); detail.href = `#/company/${facilities.indexOf(i)}`; card.append(detail);
     if (i.website) { const a = el('a', 'button secondary', '公式サイト'); a.href = i.website; a.target = '_blank'; a.rel = 'noopener noreferrer'; card.append(a); }
     grid.append(card);
   }
@@ -889,9 +935,71 @@ async function renderRegionDetail(pref: string): Promise<void> {
   box.append(compareLink);
 }
 
+function distanceKm(a: FacilityItem, b: FacilityItem): number {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(h));
+}
+
+async function renderCompanyDetail(indexText: string): Promise<void> {
+  const page = el('section', '');
+  page.append(el('h1', '', '企業・事業体詳細'), notice(), el('p', '', '読み込んでいます…'));
+  root.replaceChildren(page);
+  let facilities: FacilityItem[] = [];
+  try { facilities = await loadFacilities(); } catch { facilities = []; }
+  const idx = Number(indexText);
+  const item = Number.isInteger(idx) ? facilities[idx] : undefined;
+  page.replaceChildren(el('h1', '', '企業・事業体詳細'), notice());
+  if (!item) {
+    page.append(el('p', '', '該当する企業・事業体がありません。全国企業検索から探してください。'));
+    const back = el('a', 'button secondary', '全国企業検索へ'); back.href = '#/search'; page.append(back);
+    return;
+  }
+  const pref = prefOfFacility(item);
+  const card = el('article', 'card');
+  card.append(el('h2', '', item.name),
+    el('p', '', `分類：${item.category}`),
+    el('p', '', `住所：${item.address || '未確認'}${pref ? `（都道府県判定：${pref}）` : '（都道府県は判定できません）'}`),
+    el('p', '', `位置（緯度・経度）：${item.lat.toFixed(5)}, ${item.lon.toFixed(5)}`),
+    el('p', '', `公式サイト：${item.website ? '下のリンク' : '未確認'}`),
+    el('p', 'meta', `検証ステータス：外部公開データ（公的確認済みではありません）／出典：Wikidata（CC0 1.0）／取得日：${facilitiesMeta?.retrievedAt ?? '未確認'}。法人番号・商号・所在地の公的確認は下の公式サイトで行ってください。本サイトは信用評価を行いません。`));
+  const map = el('a', 'button secondary', '地図で見る（OpenStreetMap）');
+  map.href = `https://www.openstreetmap.org/?mlat=${item.lat}&mlon=${item.lon}#map=15/${item.lat}/${item.lon}`;
+  map.target = '_blank'; map.rel = 'noopener noreferrer'; card.append(map);
+  if (item.website) {
+    const a = el('a', 'button secondary', '公式サイト'); a.href = item.website; a.target = '_blank'; a.rel = 'noopener noreferrer'; card.append(a);
+  }
+  for (const [label, url] of [['法人番号公表サイトで公的確認', 'https://www.houjin-bangou.nta.go.jp/'], ['gBizINFOで法人プロフィール確認', 'https://info.gbiz.go.jp/']] as Array<[string, string]>) {
+    const a = el('a', 'button secondary', label); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; card.append(a);
+  }
+  if (pref) {
+    const a = el('a', 'button secondary', `${pref}の地域詳細`); a.href = `#/region/${encodeURIComponent(pref)}`; card.append(a);
+  }
+  page.append(card);
+  const nearby = facilities.map((other, otherIdx) => ({ other, otherIdx, km: distanceKm(item, other) }))
+    .filter((x) => x.otherIdx !== idx && x.km <= 50)
+    .sort((a, b) => a.km - b.km).slice(0, 10);
+  page.append(el('h2', '', '近隣の企業・事業体（直線距離50km以内、計算値）'));
+  if (!nearby.length) page.append(el('p', '', '50km以内に公開データの企業・事業体はありません。'));
+  const grid = el('div', 'card-grid');
+  for (const { other, otherIdx, km } of nearby) {
+    const c = el('article', 'card');
+    c.append(el('h3', '', other.name),
+      el('p', '', `住所：${other.address || '未確認'}`),
+      el('p', 'meta', `直線距離：約${km.toFixed(1)}km（計算値）／検証ステータス：外部公開データ`));
+    const a = el('a', 'button secondary', '詳細を見る'); a.href = `#/company/${otherIdx}`; c.append(a);
+    grid.append(c);
+  }
+  page.append(grid);
+  const back = el('a', 'button secondary', '全国企業検索へ戻る'); back.href = '#/search'; page.append(back);
+}
+
 function route(): void {
   const hash = location.hash;
-  if (hash.startsWith('#/search')) void renderSearch();
+  if (hash.startsWith('#/company/')) void renderCompanyDetail(hash.slice('#/company/'.length));
+  else if (hash.startsWith('#/search')) void renderSearch();
   else if (hash.startsWith('#/industry/')) void renderIndustryDetail(decodeURIComponent(hash.slice('#/industry/'.length)));
   else if (hash.startsWith('#/industries')) void renderIndustries();
   else if (hash.startsWith('#/region/')) void renderRegionDetail(decodeURIComponent(hash.slice('#/region/'.length)));
@@ -904,7 +1012,7 @@ function route(): void {
   else if (hash.startsWith('#/check')) renderCheck();
   else if (hash.startsWith('#/support')) renderSupport();
   else if (hash.startsWith('#/data')) void renderData();
-  else renderHome();
+  else void renderHome();
   window.scrollTo(0, 0);
 }
 
