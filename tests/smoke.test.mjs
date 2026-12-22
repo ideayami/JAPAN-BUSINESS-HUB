@@ -57,3 +57,12 @@ test('地域詳細・業種詳細・検索への公開データ統合がある',
   assert.match(main, /prefOfFacility/);
   assert.match(main, /全国順位（計算値）/);
 });
+test('企業詳細・検索絞り込み・トップ概要がある', () => {
+  assert.match(main, /renderCompanyDetail/);
+  assert.match(main, /#\/company\//);
+  assert.match(main, /openstreetmap\.org/);
+  assert.match(main, /近隣の企業・事業体/);
+  assert.match(main, /公式サイトあり/);
+  assert.match(main, /さらに100件表示/);
+  assert.match(main, /掲載データの概要/);
+});
